@@ -325,12 +325,24 @@ const LIB={
 "Bitcrush":["Grit","crush",.6,[]],
 "Choir Stack":["Space","choir",.6,[]]
 };
+// Radio chain: our own takes on seven studio-style processors, in order. [key,label,min,max,step,default,unit]
+const PRO={
+"Radio 1 Vocal Strip":[["bass","Bass",-12,12,1,0," dB"],["treble","Treble",-12,12,1,3," dB"],["compress","Compress",0,100,1,30,"%"],["deess","De-ess",0,100,1,35,"%"],["delay","Delay",0,100,1,0,"%"]],
+"Radio 2 One-Knob Leveler":[["gate","Gate (-80 is off)",-80,-20,1,-80," dB"],["comp","Compression",0,36,1,10," dB"],["out","Output",-24,12,1,-3," dB"]],
+"Radio 3 FET Compressor":[["in","Input",0,24,1,6," dB"],["out","Output",-12,18,1,6," dB"],["attack","Attack (7 is fastest)",1,7,1,3,""],["release","Release (7 is fastest)",1,7,1,5,""],["ratio","Ratio",4,20,1,4,":1"]],
+"Radio 4 Smooth Compressor":[["thresh","Threshold",-48,0,1,-18," dB"],["ratio","Ratio",1,20,.1,2.5,":1"],["attack","Attack",1,200,1,10," ms"],["release","Release",20,1000,1,100," ms"],["gain","Gain",-12,18,1,2," dB"]],
+"Radio 5 Tape Delay":[["div","Time: 1=1/16 2=1/8 3=1/4 4=1/2",1,4,1,3,""],["feedback","Feedback",0,90,1,20,"%"],["mix","Mix",0,100,1,18,"%"],["lowcut","Low cut",20,1000,1,250," Hz"],["highcut","High cut",1000,16000,100,5000," Hz"]],
+"Radio 6 Plate Reverb":[["time","Reverb time (tenths of a second)",5,60,1,22,""],["pre","Pre-delay",0,150,1,20," ms"],["damp","Damping",0,100,1,40,"%"],["mix","Mix",0,100,1,20,"%"]],
+"Radio 7 Doubler":[["detune","Detune",0,50,1,7," cents"],["spread","Spread",0,100,1,100,"%"],["mix","Mix",0,100,1,30,"%"]]
+};
+GROUPS["Radio chain"]=[];
+for(const name of Object.keys(PRO))LIB[name]=["Radio chain","pro",0,[]];
 for(const[name,[group,kind,,s]]of Object.entries(LIB)){
   GROUPS[group].push(name);
   if(kind==="mod"||kind==="chop")RATES[name]=kind==="mod"?s[2]:s[0];
 }
-const params=type=>type==="Choir Stack"?[["amount","Choir mix",0,1],["up","Octave up",0,1],["down","Octave down",0,1],["fifth","Fifth harmony",0,1],["wide","Width",0,1]]:type==="EQ"?[["low","Bass",-12,12],["mid","Mid",-12,12],["high","Treble",-12,12]]:[["amount","Amount",0,1],...RATES[type]?[["rate","Speed",.1,8]]:[]];
-const newFx=type=>type==="Choir Stack"?{type,amount:.6,up:.25,down:.25,fifth:0,wide:.8}:LIB[type]?{type,amount:LIB[type][2],rate:RATES[type]}:type==="EQ"?{type,low:0,mid:0,high:0}:{type,amount:.4,rate:RATES[type]};
+const params=type=>PRO[type]?PRO[type].map(([k,l,a,b,st,,u])=>[k,l,a,b,st,v=>v+u]):type==="Choir Stack"?[["amount","Choir mix",0,1],["up","Octave up",0,1],["down","Octave down",0,1],["fifth","Fifth harmony",0,1],["wide","Width",0,1]]:type==="EQ"?[["low","Bass",-12,12],["mid","Mid",-12,12],["high","Treble",-12,12]]:[["amount","Amount",0,1],...RATES[type]?[["rate","Speed",.1,8]]:[]];
+const newFx=type=>PRO[type]?{type,...Object.fromEntries(PRO[type].map(x=>[x[0],x[5]]))}:type==="Choir Stack"?{type,amount:.6,up:.25,down:.25,fifth:0,wide:.8}:LIB[type]?{type,amount:LIB[type][2],rate:RATES[type]}:type==="EQ"?{type,low:0,mid:0,high:0}:{type,amount:.4,rate:RATES[type]};
 function unit(c,f){
   const gain=(v=1)=>{const x=c.createGain();x.gain.value=v;return x},input=gain(),output=gain(),type=f.type;
   const filter=(t,hz)=>{const x=c.createBiquadFilter();x.type=t;x.frequency.value=hz;return x};
@@ -348,7 +360,37 @@ function unit(c,f){
   const moving=(node,[osc,depth],size)=>{const before=set;set=()=>{before();osc.frequency.value=f.rate;if(size)depth.gain.value=amt()*size}};
   if(LIB[type]){
     const[,kind,,s]=LIB[type];
-    if(kind==="choir"){
+    if(kind==="pro"){
+      const db=v=>10**(v/20),comp=()=>{const x=c.createDynamicsCompressor();x.knee.value=0;return x};
+      // trim cancels the browser's automatic make-up gain, so stacked compressors don't get louder and louder
+      const press=(x,trim,th,ratio,att,rel)=>{x.threshold.value=th;x.ratio.value=ratio;x.attack.value=att;x.release.value=rel;trim.gain.value=db(.6*th*(1-1/ratio))};
+      const shift=()=>{const x=new AudioWorkletNode(c,"shift",{outputChannelCount:[1],processorOptions:{r:1}});clicks.push({stop:()=>x.port.postMessage(0)});return x};
+      const n=+type.split(" ")[1];
+      if(n===1){
+        const mud=filter("peaking",300),bass=filter("lowshelf",200),treble=filter("highshelf",6000),x=comp(),trim=gain(),low=filter("lowpass",5500),high=filter("highpass",5500),ess=comp(),essTrim=gain(),sum=gain(),d=delay(beatLen()/2),wet=gain();
+        mud.gain.value=-3;link(input,filter("highpass",80),mud,bass,treble,x,trim);link(trim,low,sum);link(trim,high,ess,essTrim,sum);link(sum,output);link(sum,d,gain(.25),d);link(d,wet,output);
+        set=()=>{bass.gain.value=f.bass;treble.gain.value=f.treble;press(x,trim,-f.compress*.4,4,.005,.15);press(ess,essTrim,-f.deess*.45,8,.001,.05);wet.gain.value=f.delay/200};
+      }else if(n===2){
+        const g=new AudioWorkletNode(c,"gate",{outputChannelCount:[2]}),x=comp(),trim=gain(),out=gain();clicks.push({stop:()=>g.port.postMessage(0)});link(input,g,x,trim,out,output);
+        set=()=>{g.parameters.get("th").value=f.gate<=-80?-120:f.gate;press(x,trim,-f.comp*1.5,3,.005,.2);trim.gain.value*=db(f.comp*.3);out.gain.value=db(f.out+3)};
+      }else if(n===3){
+        const inp=gain(),x=comp(),trim=gain(),sat=c.createWaveShaper(),out=gain();sat.curve=Float32Array.from({length:2049},(_,i)=>Math.tanh((i/1024-1)*1.5)/1.5);link(input,inp,x,trim,sat,out,output);
+        set=()=>{inp.gain.value=db(f.in);press(x,trim,-24,f.ratio,.0008*(8-f.attack)**2,.05+(7-f.release)*.17);out.gain.value=db(f.out)};
+      }else if(n===4){
+        const x=comp(),trim=gain(),out=gain();link(input,x,trim,out,output);
+        set=()=>{press(x,trim,f.thresh,f.ratio,f.attack/1000,f.release/1000);out.gain.value=db(f.gain)};
+      }else if(n===5){
+        const d=delay(.5),lo=filter("highpass",250),hi=filter("lowpass",5000),fb=gain(),wet=gain();link(input,output);link(input,d,lo,hi,fb,d);link(hi,wet,output);
+        set=()=>{d.delayTime.value=Math.min(3,beatLen()*[.25,.5,1,2][f.div-1]);lo.frequency.value=f.lowcut;hi.frequency.value=f.highcut;fb.gain.value=f.feedback/100;wet.gain.value=f.mix/100};
+      }else if(n===6){
+        const pre=delay(.02),damp=filter("lowpass",8000),wet=gain(),conv=c.createConvolver();let was;link(input,output);link(input,pre,damp,conv,wet,output);
+        set=()=>{if(was!==f.time){was=f.time;conv.buffer=room(c,c.createGain(),f.time/10).buffer}pre.delayTime.value=f.pre/1000;damp.frequency.value=16000*.12**(f.damp/100);wet.gain.value=f.mix/100};
+      }else{
+        const wet=gain(),voices=[[1,.015],[-1,.023]].map(([side,sec])=>{const x=shift(),pan=c.createStereoPanner();link(input,x,delay(sec),pan,wet);return{x,pan,side}});link(input,output);link(wet,output);
+        set=()=>{for(const v of voices){v.x.port.postMessage(2**(v.side*f.detune/1200));v.pan.pan.value=v.side*f.spread/100}wet.gain.value=f.mix/100};
+      }
+    }
+    else if(kind==="choir"){
       const dry=gain(),sum=gain(),wet=gain(),pans=[],levels={};
       link(input,dry,output);link(sum,wet,output);link(wet,gain(.3),room(c,output,2.4));
       const voice=(from,sec,side,level,rate)=>{const d=delay(sec),pan=c.createStereoPanner(),g=gain(level);link(from,d,pan,g,sum);lfo(d.delayTime,.0025).at(0).frequency.value=rate;pans.push([pan,side]);return g};
@@ -417,11 +459,11 @@ function fxList(box,owner,changed){
   const commit=next=>{if(session)return;owner.fx=next;owner.comp=owner===sel?owner.comp:0;changed(true)};
   list.forEach((f,i)=>{
     el("b","",box).textContent=f.type;
-    for(const[k,label,min,max]of params(f.type)){
+    for(const[k,label,min,max,st,show]of params(f.type)){
       const l=el("label","",box);el("span","",l).textContent=label;
-      const x=el("input","",l);x.type="range";x.min=min;x.max=max;x.step=k==="rate"?.1:["low","mid","high"].includes(k)?1:.01;x.value=f[k];
+      const x=el("input","",l);x.type="range";x.min=min;x.max=max;x.step=st??(k==="rate"?.1:["low","mid","high"].includes(k)?1:.01);x.value=f[k];
       x.oninput=()=>{f[k]=+x.value;if(owner===sel)sync(sel);remix()};x.onchange=()=>changed(false);
-      precise(x,k==="rate"?v=>Math.round(v*10):["low","mid","high"].includes(k)?v=>v+" dB":v=>Math.round(v*100)+"%");
+      precise(x,show??(k==="rate"?v=>Math.round(v*10):["low","mid","high"].includes(k)?v=>v+" dB":v=>Math.round(v*100)+"%"));
     }
     if(i)button("Move up",()=>{const n=[...list];[n[i-1],n[i]]=[n[i],n[i-1]];commit(n)});
     button("Remove "+f.type,()=>commit(list.filter((_,j)=>j!==i)));
@@ -489,7 +531,7 @@ function echoBus(c,dest){
   const d=c.createDelay(3),f=c.createGain();d.delayTime.value=beatLen()*.75;f.gain.value=.35;
   d.connect(f).connect(d);d.connect(dest);return d;
 }
-const tail=()=>[...Object.values(mix.bus),...takes.filter(t=>!t.off)].some(x=>(x.fx||[]).some(f=>/everb|Delay|Ping|Choir/.test(f.type)))||takes.some(t=>!t.off&&t.echo>0)?5:takes.some(t=>!t.off&&t.verb>0)?2:0;
+const tail=()=>[...Object.values(mix.bus),...takes.filter(t=>!t.off)].some(x=>(x.fx||[]).some(f=>/everb|Delay|Ping|Choir|Radio [15]/.test(f.type)))||takes.some(t=>!t.off&&t.echo>0)?5:takes.some(t=>!t.off&&t.verb>0)?2:0;
 function schedule(c,when,begin){
   const map=new Map,out=board(c),verb=room(c,out.input),echo=echoBus(c,out.input);
   map.board=out;
@@ -600,7 +642,7 @@ if(this.env>open)this.hold=.08*sampleRate;else this.hold--;const t=this.hold>0?1
 for(let c=0;c<y.length;c++)y[c][n]=x.length?x[Math.min(c,x.length-1)][n]*this.g:0}
 return this.alive}})
 registerProcessor("shift",class extends AudioWorkletProcessor{
-constructor(o){super();this.r=o.processorOptions.r;this.b=new Float32Array(8192);this.w=0;this.p=0;this.alive=true;this.port.onmessage=()=>this.alive=false}
+constructor(o){super();this.r=o.processorOptions.r;this.b=new Float32Array(8192);this.w=0;this.p=0;this.alive=true;this.port.onmessage=e=>{if(e.data)this.r=e.data;else this.alive=false}}
 process(i,o){const x=i[0][0],y=o[0][0];for(let n=0;n<y.length;n++){this.b[this.w]=x?x[n]:0;let s=0;for(const h of[0,.5]){const p=(this.p+h)%1,r=this.w-p*2048+8192,k=r|0,a=this.b[k%8192];s+=(a+(this.b[(k+1)%8192]-a)*(r-k))*Math.sin(Math.PI*p)**2}y[n]=s;this.p=(this.p+(1-this.r)/2048+1)%1;this.w=(this.w+1)%8192}return this.alive}})`;
 
 let pin=null,pout=null;
@@ -728,7 +770,7 @@ comp:["⚖️","Even out volume","Natural","Steady","#5ad1ff",pct],
 verb:["🏠","Room","Dry","Big space","#b18cff",pct],
 echo:["🔁","Echo","None","Lots","#8fa2ff",pct]
 };
-const ICONS={Tone:"🎚️",Dynamics:"⚖️",Space:"🏠",Movement:"🌀",Grit:"⚡"};
+const ICONS={Tone:"🎚️",Dynamics:"⚖️",Space:"🏠",Movement:"🌀",Grit:"⚡","Radio chain":"📻"};
 
 function renderFx(){
   const box=$("fx"),t=sel;box.innerHTML="";
@@ -754,6 +796,11 @@ function renderFx(){
     precise(i);
     i.onchange=()=>{if(before)remember(before);before=null;save(t);if(t.off){t.off=false;sync(t);save(t);restart();renderFx()}};
   }
+  const full=el("button","",box);full.textContent="📻 Add the full radio chain (1–7)";full.style.cssText="width:100%;background:#ff8fc7;color:#10121a;border:0;font-weight:700";
+  full.onclick=()=>{
+    if(session||(t.fx?.length&&!confirm("Replace the extra effects on this clip?")))return;
+    remember(state());Object.assign(t,{cut:20,low:0,mid:0,high:0,comp:0,verb:0,echo:0,off:false,fx:Object.keys(PRO).map(newFx)});sync(t);save(t);restart();renderFx();
+  };
   el("h4","",box).textContent="➕ Extra effects";
   const extra=el("div","",box);
   fxList(extra,t,structural=>{sync(t);save(t);if(structural){restart();renderFx()}});

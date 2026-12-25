@@ -258,7 +258,7 @@ function tune({data,sr,root,scale,hard,amount=1}){
   return out;
 }
 async function loadAudio(src,rate){
-  if(audioCache.has(src))return audioCache.get(src);
+  if(audioCache.has(src)&&!audioCache.get(src).buf.lazy)return audioCache.get(src);
   const parts=await tx("chunks","readonly",o=>o.getAll(range(src)));
   const size=parts.reduce((n,p)=>n+p.length,0);
   if(!size)return;
@@ -268,9 +268,14 @@ async function loadAudio(src,rate){
 }
 async function loadTake(info){
   const src=info.src??info.id;
-  const audioData=await loadAudio(src,info.rate);
-  if(!audioData)return;
-  const {buf}=audioData;
+  let buf;const meta=info.hush&&await get("kv","meta:"+src);
+  if(meta){buf={lazy:true,duration:meta.duration,sampleRate:meta.rate,peaks:meta.peaks};audioCache.set(src,{buf})}
+  else{
+    const audioData=await loadAudio(src,info.rate);
+    if(!audioData)return;
+    buf=audioData.buf;
+    put("kv","meta:"+src,{duration:buf.duration,rate:buf.sampleRate,peaks:peaksOf(buf)}).catch(()=>{});
+  }
   const t={at:0,pan:0,solo:false,cut:20,low:0,mid:0,high:0,comp:0,verb:0,echo:0,off:false,a:0,b:null,lane:info.id,...info,src,buf};
   takes.push(t);return t;
 }
@@ -286,7 +291,7 @@ async function travel(src,dst){
   halt();dst.push(state());
   const next=src.pop(),id=sel&&sel.id;
   takes=next.map(x=>({...x,...audioCache.get(x.src)}));
-  sel=takes.find(t=>t.id===id)||null;$("share").hidden=true;render();
+  await ensureAudio();sel=takes.find(t=>t.id===id)||null;$("share").hidden=true;render();
   await tx("takes","readwrite",o=>{const gone=dst[dst.length-1].map(x=>x.id);next.forEach(x=>o.put(x,x.id));const ids=new Set(next.map(x=>x.id)),q=o.getAllKeys();q.onsuccess=()=>gone.forEach(k=>ids.has(k)||o.delete(k));return q});
 }
 const PRESETS={"Clean rap":[100,-1,2,2,.4,.05,0],"Bright lead":[110,-1,2,4,.4,.15,.1],"Warm":[80,2,1,0,.3,.15,0],"Airy ad-lib":[160,-3,1,5,.45,.35,.25],"Telephone":[300,-12,9,-12,.6,0,0]};
@@ -550,6 +555,7 @@ function schedule(c,when,begin){
   const map=new Map,out=board(c),verb=room(c,out.input),echo=echoBus(c,out.input);
   map.board=out;
   for(const t of tracks()){
+    if(t!==beat&&(t.hush||t.buf.lazy||(session&&!session.punch&&t.lane===session.info.lane)))continue;
     const rel=startOf(t)-begin,offset=Math.max(0,-rel);
     if(offset>=len(t))continue;
     const s=c.createBufferSource(),g=c.createGain(),p=c.createStereoPanner();
@@ -638,7 +644,7 @@ async function halt(){
   let lost=false;
   try{for(const[k,d]of s.failed)await put("chunks",k,d);await put("takes",s.info.id,s.info)}catch(e){lost=true}
   const t=await loadTake(s.info);
-  if(t){sel=t;if(s.punch)await applyPunch(t,s.punch);else{choose(t);await save(t)}}
+  if(t){sel=t;if(s.punch)await applyPunch(t,s.punch);else{choose(t);await save(t);await ensureAudio();release()}}
   pos=from;busy=false;
   document.body.classList.remove("rec");showLevel(0);
   render();say(lost?"Part of this take could not be saved. Free up phone storage and record it again.":t?"Take saved. Press play to listen.":"Stopped during count-in.");
@@ -696,7 +702,6 @@ async function record(){
     document.body.classList.add("rec");
     begin($("count").classList.contains("on"));
     const first=Math.round(started*ctx.sampleRate);
-    if(!punch)for(const[t,n]of nodes)if(t!==beat&&t.lane===track)n.g.gain.value=0;
     if(punch)for(const[t,n]of nodes)if(t!==beat&&t.lane===punch.target.lane){
       n.g.gain.setValueAtTime(0,Math.max(0,started+punch.in-from));n.g.gain.setValueAtTime(gainOf(t),started+punch.out-from);
     }
@@ -711,12 +716,30 @@ async function record(){
   }catch(e){stream.getTracks().forEach(t=>t.stop());throw e}
 }
 
-function draw(c,data,color){
-  const g=c.getContext("2d"),step=data.length/c.width;
+function peaksOf(buf){
+  if(buf.peaks)return buf.peaks;
+  const d=buf.getChannelData(0),out=new Float32Array(Math.ceil(d.length/256));
+  for(let i=0;i<d.length;i++){const v=Math.abs(d[i]),k=i>>8;if(v>out[k])out[k]=v}
+  return buf.peaks=out;
+}
+async function ensureAudio(){
+  let n=0;
+  for(const t of takes)if(!t.hush&&t.buf.lazy){const a=await loadAudio(t.src,t.rate);if(a){a.buf.peaks=t.buf.peaks;t.buf=a.buf;n++}}
+  return n;
+}
+function release(){
+  for(const t of takes){
+    if(t.buf.lazy||takes.some(x=>x.src===t.src&&!x.hush))continue;
+    const stub={lazy:true,duration:t.buf.duration,sampleRate:t.buf.sampleRate,peaks:peaksOf(t.buf)};
+    audioCache.set(t.src,{buf:stub});for(const x of takes)if(x.src===t.src)x.buf=stub;
+  }
+}
+function draw(c,peaks,from,to,color){
+  const g=c.getContext("2d"),step=(to-from)/c.width;
   g.fillStyle=color;
   for(let x=0;x<c.width;x++){
     let p=0;
-    for(let i=Math.floor(x*step);i<(x+1)*step&&i<data.length;i++)p=Math.max(p,Math.abs(data[i]));
+    for(let i=Math.floor(from+x*step);i<from+(x+1)*step&&i<peaks.length;i++)p=Math.max(p,peaks[i]);
     g.fillRect(x,28-p*27,1,Math.max(1,p*54));
   }
 }
@@ -735,6 +758,9 @@ const activeTrack=()=>{const l=trackList();return l.find(k=>k.id===(sel&&sel!==b
 const overlaps=(a,b)=>startOf(a)<startOf(b)+len(b)-.05&&startOf(b)<startOf(a)+len(a)-.05;
 // make one take the audible one wherever it overlaps others on its track
 function choose(x){x.hush=false;for(const o of laneOf(x))if(o!==x&&overlaps(o,x))o.hush=true}
+async function settle(){
+  const was=playing;halt();await ensureAudio();release();render();if(was){audio();begin()}
+}
 function renderTakes(){
   const box=$("takesTab"),k=activeTrack();box.innerHTML="";
   const list=takes.filter(t=>t.lane===k.id);
@@ -745,9 +771,9 @@ function renderTakes(){
   for(const x of list){
     const row=el("div","take"+(x===sel?" sel":""),box);
     el("span","",row).textContent=(x.fav?"⭐ ":"")+x.name+" · "+len(x).toFixed(1)+"s"+(x.hush?" (muted)":"");
-    button(row,"▶ Hear",false,()=>{halt();choose(x);sel=x;pos=Math.max(0,startOf(x));save(x);render();audio();begin()});
-    button(row,"⭐",x.fav,()=>{const on=!x.fav;for(const o of list)if(o===x||overlaps(o,x))o.fav=false;x.fav=on;if(on)choose(x);sel=x;save(x);remix();render()});
-    button(row,x.hush?"🔇":"🔊",false,()=>{x.hush=!x.hush;save(x);remix();render()});
+    button(row,"▶ Hear",false,async()=>{halt();audio();choose(x);sel=x;pos=Math.max(0,startOf(x));save(x);await ensureAudio();release();render();begin()});
+    button(row,"⭐",x.fav,()=>{const on=!x.fav;for(const o of list)if(o===x||overlaps(o,x))o.fav=false;x.fav=on;if(on)choose(x);sel=x;save(x);settle()});
+    button(row,x.hush?"🔇":"🔊",false,()=>{x.hush=!x.hush;save(x);settle()});
     button(row,"✏️",false,()=>{const n=prompt("Take name",x.name);if(n){x.name=n;save(x);render()}});
     button(row,"🗑",false,()=>{if(confirm("Delete "+x.name+"?")){halt();trackId=k.id;remove([x])}});
   }
@@ -789,7 +815,7 @@ function render(){
       const first=Math.floor((a+Math.max(0,-at))*sr),last=Math.floor((a+len(x))*sr),id=[width,first,last,color].join();
       let made=waves.get(x.buf);if(!made)waves.set(x.buf,made=new Map);
       let c=made.get(x.id);
-      if(!c||c.dataset.id!==id){c=document.createElement("canvas");c.width=width;c.height=56;c.dataset.id=id;draw(c,x.buf.getChannelData(0).subarray(first,last),color);made.set(x.id,c)}
+      if(!c||c.dataset.id!==id){c=document.createElement("canvas");c.width=width;c.height=56;c.dataset.id=id;draw(c,peaksOf(x.buf),first/256,last/256,color);made.set(x.id,c)}
       clip.append(c);
       clip.onclick=e=>{
         e.stopPropagation();if(session)return;
@@ -1459,9 +1485,9 @@ document.addEventListener("visibilitychange",()=>{if(document.hidden)halt()});
   mix=await get("kv",key("mix"))||freshMix();
   chains=await get("kv","chains")||[];
   audio();moduleReady=ctx.audioWorklet.addModule(moduleURL());await moduleReady;
-  for(const info of await tx("takes","readonly",o=>o.getAll()))if(mine(info))await loadTake(info);
+  for(const info of await tx("takes","readonly",o=>o.getAll()))if(mine(info)){await loadTake(info);if(info.hush)release()}
   const used=new Set((await tx("takes","readonly",o=>o.getAll())).flatMap(x=>[x.src??x.id,x.orig]));
-  for(const k of await tx("chunks","readonly",o=>o.getAllKeys()))if(!used.has(k[0]))await tx("chunks","readwrite",o=>o.delete(k));
+  for(const k of await tx("chunks","readonly",o=>o.getAllKeys()))if(!used.has(k[0])){await tx("chunks","readwrite",o=>o.delete(k));await tx("kv","readwrite",o=>o.delete("meta:"+k[0]))}
   const saved=await get("kv",key("beat"));
   if(saved){
     const old=await get("kv",key("beatVol"));

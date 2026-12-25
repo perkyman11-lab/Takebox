@@ -8,6 +8,8 @@ Built means written; it still needs testing on the iPhone.
 - Split, trim, move, duplicate, snap, undo and redo
 - Volume, pan, mute, solo, EQ, compressor, reverb, 5 presets
 - Full mix WAV export and share
+- Noise gate, effects library and your own saved chains
+- Mixer with channel strips, three vocal buses, master and meters
 - Calibration, punch-in and out, double and ad-lib tracks, delay, offline pitch correction
 
 ## Priority 1: recording
@@ -15,11 +17,11 @@ Built means written; it still needs testing on the iPhone.
 - Metronome volume, time signature, latency calibration, mic choice
 
 ## Priority 2: sound and editing
-- Custom presets, fades, clip gain, copy and paste
+- fades, clip gain, copy and paste
 - Pinch zoom, drag to trim, long-press menu, track colors
 
 ## Priority 3: finishing
-- Mixer screen, buses, automation
+- Automation
 - Stems, track export, MP3, AAC
 - Mastering, meters and analysis
 - Project backup file, cover art, templates

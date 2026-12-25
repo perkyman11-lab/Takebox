@@ -1285,7 +1285,3 @@ document.addEventListener("visibilitychange",()=>{if(document.hidden)halt()});
     if(old&&!await get("kv",key("beatSet")))beat.vol=+old;
   }
   render();busy=false;
-})().catch(e=>say("Could not open your project: "+e.message));
-</script>
-</body>
-</html>

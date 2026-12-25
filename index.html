@@ -128,6 +128,8 @@ header button.on,#lyr.on{background:#fff;box-shadow:0 0 0 3px #6fe3a5}
 #pop{position:absolute;z-index:4;display:flex;gap:5px;padding:4px;border-radius:999px;background:#fff;box-shadow:0 4px 14px #000a}
 #pop button{border:0;border-radius:999px;min-height:34px;font-weight:600;color:#10121a;background:#5ad1ff}
 #pop button:nth-child(2){background:#6fe3a5}#pop button:nth-child(3){background:#ff8fa0}
+#transport #retake{background:#ffb45c;color:#10121a;border:0;font-weight:700;line-height:1.1}
+#pop button{font-size:12px;padding:4px 8px}
 </style>
 </head>
 <body>
@@ -145,14 +147,13 @@ header button.on,#lyr.on{background:#fff;box-shadow:0 0 0 3px #6fe3a5}
 <div id="lib" hidden></div>
 <div id="mixer" hidden></div>
 <div id="main"><div id="heads"></div><div id="area"></div></div>
-<nav class="bar"><b id="name">No track selected</b><span><button data-tab="track" class="on">Track</button> <button data-tab="edit">Edit</button> <button data-tab="fx">FX</button> <button data-tab="tn">Tune</button> <button id="fold">Close ▾</button></span></nav>
+<nav class="bar"><b id="name">No track selected</b><span><button data-tab="track" class="on">Track</button> <button data-tab="fx">FX</button> <button data-tab="tn">Tune</button> <button id="fold">Close ▾</button></span></nav>
 <div id="drawer">
 <div id="track"><div class="row">Vol<input id="vol" type="range" min="0" max="2" step=".01">Pan<input id="pan" type="range" min="-1" max="1" step=".05"></div>
 <div class="row">Timing fix<input id="lag" type="range" min="0" max="600" step="5" value="100"><span id="lagOut"></span></div>
 <div class="row">Next take<select id="kind"><option>Lead</option><option>Double</option><option>Ad-lib</option><option>Background</option></select><button id="cal">Calibrate timing</button></div>
-<div class="row"><button id="rename">Rename</button><button id="del">Delete track</button></div></div>
-<div id="edit" hidden><div class="row"><button id="split">Split</button><button id="trimA">Trim start</button><button id="trimB">Trim end</button></div>
-<div class="row" style="flex-wrap:wrap"><button id="left">Nudge ←</button><button id="right">Nudge →</button><button id="full">Untrim</button><button id="dup">Duplicate</button><button id="delClip">Delete</button><button id="snap">Snap</button></div>
+<div class="row"><button id="rename">Rename</button><button id="del">Delete track</button></div><div class="row"><button id="split" hidden>Split</button><button id="trimA">Trim start</button><button id="trimB">Trim end</button></div>
+<div class="row" style="flex-wrap:wrap"><button id="left">Nudge ←</button><button id="right">Nudge →</button><button id="full">Untrim</button><button id="dup" hidden>Duplicate</button><button id="delClip" hidden>Delete</button><button id="snap">Snap</button></div>
 <div class="row"><button id="pin">Punch in</button><button id="pout">Punch out</button><button id="pclr">Clear punch</button></div>
 <div class="row"><span>Clip volume</span><input id="cg" type="range" min="0" max="2" step=".05"></div>
 <div class="row"><span>Fade in</span><input id="fi" type="range" min="0" max="5" step=".05"></div>
@@ -171,6 +172,7 @@ header button.on,#lyr.on{background:#fff;box-shadow:0 0 0 3px #6fe3a5}
   <button id="back" aria-label="Back 5 seconds"><svg viewBox="0 0 24 24"><path d="M11 6v12l-9-6zm11 0v12l-9-6z"/></svg></button>
   <button id="stop" aria-label="Stop"><svg viewBox="0 0 24 24"><path d="M5 5h14v14H5z"/></svg></button>
   <button id="rec" aria-label="Record"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></svg></button>
+  <button id="retake" aria-label="Retake">↺<br><small>Retake</small></button>
   <button id="play" aria-label="Play or pause"></button>
   <button id="fwd" aria-label="Forward 5 seconds"><svg viewBox="0 0 24 24"><path d="M2 6l9 6-9 6zm11 0l9 6-9 6z"/></svg></button>
 </div>
@@ -661,11 +663,11 @@ function render(){
       };
       if(x===sel&&x!==beat&&x.id===popId){
         const pop=el("div","",area);pop.id="pop";pop.onclick=e=>e.stopPropagation();
-        for(const[label,id]of[["✂️ Split","split"],["⧉ Duplicate","dup"],["🗑 Delete","delClip"]]){
-          const b=el("button","",pop);b.textContent=label;b.onclick=()=>$(id).onclick();
+        for(const[label,id]of[["✂️ Split","split"],["⧉ Duplicate","dup"],["📄 Copy","copy"],["🗑 Delete","delClip"]]){
+          const b=el("button","",pop);b.textContent=label;b.onclick=id==="copy"?()=>{clipboard={...x};popId=null;render();say("Copied. Tap an empty spot, then Paste.")}:()=>$(id).onclick();
         }
         pop.style.top=Math.max(0,34+i*66-40)+"px";
-        pop.style.left=Math.max($("main").scrollLeft+4,Math.min(Math.max(0,at)*pps,$("main").scrollLeft+$("main").clientWidth-400))+"px";
+        pop.style.left=Math.max($("main").scrollLeft+4,Math.min(Math.max(0,at)*pps,$("main").scrollLeft+$("main").clientWidth-108-pop.offsetWidth-4))+"px";
       }
       if(x===sel&&x!==beat)drag(clip,x);
     }
@@ -676,6 +678,11 @@ function render(){
   live=el("canvas","",clip);live.width=2;live.height=56;
   clip.firstChild.style.width="16000px";clip.style.overflow="hidden";live.width=4000;
   el("div","",area).id="head";
+  if(popId==="paste"&&clipboard){
+    const pop=el("div","",area);pop.id="pop";pop.onclick=e=>e.stopPropagation();
+    const b=el("button","",pop);b.textContent="📋 Paste here";b.onclick=paste;
+    pop.style.top="34px";pop.style.left=pos*pps+"px";
+  }
   $("name").textContent=sel?sel.name:"No track selected";
   $("vol").value=sel?sel.vol:1;$("pan").value=sel?sel.pan:0;
   for(const k of["cg","fi","fo"])$(k).value=sel?.[k]??(k==="cg"?1:0);
@@ -861,11 +868,100 @@ async function deleteSong(p){
   await put("kv","projects",songs);
   go(p.id===cur?songs[0].id:cur);
 }
+// Retake: the old take is muted, never deleted
+$("retake").onclick=async()=>{
+  if(busy)return;
+  const counting=session&&ctx.currentTime<started,punching=pin!==null&&pout>pin+.1;
+  if(!session&&!takes.length)return say("Record a take first.");
+  if(session)await halt();else halt();
+  if(punching){if(sel===beat||!sel)sel=takes[takes.length-1]}
+  else if(!counting&&takes.length){
+    const lane=Math.max(...takes.map(t=>t.lane)),old=takes.filter(t=>t.lane===lane);
+    pos=Math.min(...old.map(t=>t.at));
+    old[0].muted=true;sync(old[0]);await save(old[0]);
+  }
+  await $("rec").onclick();
+};
+// Copy and paste
+let clipboard=null;
+async function paste(){
+  if(!clipboard||busy||session)return;
+  halt();remember(state());
+  const id=Date.now(),mate=takes.find(t=>t.lane===clipboard.lane);
+  const t={...clipboard,id,pid:cur,at:pos+$("lag").value/1000,lane:mate?mate.lane:id};
+  if(mate)for(const k of KEYS)t[k]=mate[k];
+  takes.push(t);sel=t;popId=t.id;await save(t);render();
+}
+// Backup file: 4-byte header length, JSON header, then audio
+const SONG_KEYS=["beat","beatSet","lag","bpm","beatVol","mix"];
+async function makeBackup(){
+  const all=await tx("takes","readonly",o=>o.getAll()),parts=[],chunks=[],kv=[];
+  const used=new Set(all.flatMap(x=>[x.src??x.id,x.orig]));
+  for(const k of await tx("chunks","readonly",o=>o.getAllKeys())){
+    if(!used.has(k[0]))continue;
+    const d=await get("chunks",k);chunks.push({key:k,size:d.byteLength});parts.push(new Blob([d]));
+  }
+  for(const s of songs)for(const n of SONG_KEYS){
+    const v=await get("kv",key(n,s.id));if(v===undefined)continue;
+    if(v.file){kv.push({id:s.id,n,name:v.name,type:v.file.type,size:v.file.size});parts.push(v.file)}
+    else kv.push({id:s.id,n,v});
+  }
+  const head=new Blob([JSON.stringify({app:"sbm",songs,takes:all,chunks,kv,chains})]);
+  const date=new Date().toISOString().slice(0,10);
+  return new File([new Uint32Array([head.size]),head,...parts],"SBM backup "+date+".sbm",{type:"application/octet-stream"});
+}
+async function restoreBackup(file){
+  const n=new Uint32Array(await file.slice(0,4).arrayBuffer())[0];
+  const b=JSON.parse(await file.slice(4,4+n).text());
+  if(b.app!=="sbm")throw Error("not a backup");
+  let at=4+n,next=Date.now();
+  const take=size=>file.slice(at,at+=size);
+  const ids=new Map,id=old=>old===undefined?undefined:ids.get(old)??ids.set(old,++next).get(old);
+  const pids=new Map(b.songs.map(s=>[s.id,"s"+(++next)]));
+  for(const c of b.chunks)await put("chunks",[id(c.key[0]),c.key[1]],new Float32Array(await take(c.size).arrayBuffer()));
+  for(const k of b.kv){
+    const value=k.size===undefined?k.v:{file:new File([take(k.size)],k.name,{type:k.type}),name:k.name};
+    await put("kv",key(k.n,pids.get(k.id)),value);
+  }
+  for(const x of b.takes){
+    const t={...x,pid:pids.get(x.pid||"main"),id:id(x.id),src:id(x.src??x.id),lane:id(x.lane??x.id)};
+    if(x.orig!==undefined)t.orig=id(x.orig);
+    await put("takes",t.id,t);
+  }
+  for(const s of b.songs)songs.push({...s,id:pids.get(s.id),name:s.name+" (restored)"});
+  await put("kv","projects",songs);
+  for(const c of b.chains||[])if(!chains.some(x=>x.name===c.name))chains.push(c);
+  await put("kv","chains",chains);
+}
+function backupButtons(box){
+  const row=el("div","bar",box);
+  const make=el("button","",row);make.textContent="⬇️ Back up all songs";
+  make.onclick=async()=>{
+    make.disabled=true;make.textContent="Preparing…";
+    try{
+      const file=await makeBackup();
+      make.textContent="✅ Tap to save backup";make.disabled=false;
+      make.onclick=()=>{
+        if(navigator.canShare?.({files:[file]}))return navigator.share({files:[file]}).catch(()=>{});
+        const a=document.createElement("a");a.href=URL.createObjectURL(file);a.download=file.name;a.click();
+      };
+    }catch(e){make.textContent="Backup failed: "+e.message}
+  };
+  const label=el("label","btn",row);label.textContent="⬆️ Restore backup";
+  const input=el("input","",label);input.type="file";input.hidden=true;
+  input.onchange=async()=>{
+    const f=input.files[0];if(!f||busy)return;
+    busy=true;label.firstChild.textContent="Restoring…";
+    try{await restoreBackup(f);busy=false;library()}
+    catch(e){busy=false;label.firstChild.textContent="Could not restore that file"}
+  };
+}
 async function library(){
   const box=$("lib");box.hidden=false;box.innerHTML="";
   const close=el("button","",box);close.textContent="Close";close.onclick=()=>box.hidden=true;
   const add=el("button","",box);add.textContent="New song";
   add.onclick=async()=>{const name=prompt("Song name","New song");if(!name)return;const id="s"+Date.now();songs.push({id,name,edited:Date.now()});await put("kv","projects",songs);go(id)};
+  backupButtons(box);
   const find=el("input","",box);find.placeholder="Search songs";
   const list=el("div","",box);
   const fill=()=>{
@@ -964,7 +1060,7 @@ function mixer(){
   strips.scrollLeft=scroll;
 }
 $("mixb").onclick=()=>{if(!busy&&!session)mixer()};
-$("area").onclick=e=>{popId=null;seek(grid((e.clientX-$("area").getBoundingClientRect().left)/pps))};
+$("area").onclick=e=>{popId=clipboard?"paste":null;seek(grid((e.clientX-$("area").getBoundingClientRect().left)/pps))};
 $("back").onclick=()=>seek(pos-5);
 $("fwd").onclick=()=>seek(pos+5);
 $("stop").onclick=()=>{if(busy)return;if(session)return halt();halt();pos=0;$("main").scrollLeft=0;render()};

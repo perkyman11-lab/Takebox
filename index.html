@@ -96,7 +96,10 @@ input[type=range]{height:32px}
 #fx .card input{display:block;width:100%;height:36px;accent-color:var(--c,var(--on))}
 #fx .ends{display:flex;justify-content:space-between;color:var(--dim);font-size:11px}
 #fx h4{margin:10px 0 6px}
-#fx .card label{display:grid;grid-template-columns:64px 1fr 40px;gap:8px}
+#fx .card label{display:block}
+.step{display:flex;gap:8px;align-items:center;justify-content:space-between;margin:2px 0}
+.step button{width:44px;min-height:32px;padding:0;font-size:20px;border-radius:999px}
+.strip .step{gap:2px;font-size:11px}.strip .step button{width:26px}
 #fx .card label span{width:auto}
 header{flex-wrap:wrap}
 #words{height:26vh;flex:none;font:17px/1.5 -apple-system,sans-serif;background:var(--panel);color:var(--ink);border:1px solid var(--line);padding:8px}
@@ -162,7 +165,7 @@ header button.on,#lyr.on{background:#fff;box-shadow:0 0 0 3px #6fe3a5}
 <div id="fx" hidden></div>
 <div id="tn" hidden><div class="tune">
 <div class="picks"><select id="key" aria-label="Key"></select><select id="scale" aria-label="Scale"><option>Minor</option><option>Major</option><option>Chromatic</option></select><select id="style" aria-label="Speed"><option>Natural</option><option>Hard</option></select></div>
-<output id="amtOut">100%</output><input id="amt" type="range" min="0" max="100" step="5" value="100" aria-label="Auto-Tune amount">
+<output id="amtOut">100%</output><input id="amt" type="range" min="0" max="100" step="1" value="100" aria-label="Auto-Tune amount">
 <div class="ends"><span>Your real voice</span><span>Full Auto-Tune</span></div>
 <div class="go"><button id="tune">🎵 Tune clip</button><button id="orig">Use original</button></div></div></div>
 </div>
@@ -277,7 +280,7 @@ const len=t=>(t.b??t.buf.duration)-(t.a||0);
 const tracks=()=>beat?[beat,...takes]:takes;
 const startOf=t=>t===beat?0:t.at-$("lag").value/1000;
 const gainOf=t=>t.muted||(!t.solo&&tracks().some(x=>x.solo))?0:t.vol;
-const FX=[["cut","Low cut",20,300,5],["low","Bass",-12,12,1],["mid","Presence",-12,12,1],["high","Air",-12,12,1],["comp","Compress",0,1,.05],["verb","Reverb",0,1,.05],["echo","Delay",0,1,.05]];
+const FX=[["cut","Low cut",20,300,1],["low","Bass",-12,12,1],["mid","Presence",-12,12,1],["high","Air",-12,12,1],["comp","Compress",0,1,.01],["verb","Reverb",0,1,.01],["echo","Delay",0,1,.01]];
 const BUSES=["Vocals","Ad-libs","Backing"];
 const freshMix=()=>({bus:Object.fromEntries(BUSES.map(n=>[n,{vol:1,muted:false,comp:0}])),master:{vol:1,low:0,high:0,comp:0,limit:false}});
 let mix=freshMix(),meters=[];
@@ -319,14 +322,15 @@ const LIB={
 "Tape warmth":["Grit","drive",.4,[2,12000]],
 "Tube drive":["Grit","drive",.5,[5,9000]],
 "Fuzz":["Grit","drive",.5,[60,5000]],
-"Bitcrush":["Grit","crush",.6,[]]
+"Bitcrush":["Grit","crush",.6,[]],
+"Choir Stack":["Space","choir",.6,[]]
 };
 for(const[name,[group,kind,,s]]of Object.entries(LIB)){
   GROUPS[group].push(name);
   if(kind==="mod"||kind==="chop")RATES[name]=kind==="mod"?s[2]:s[0];
 }
-const params=type=>type==="EQ"?[["low","Bass",-12,12],["mid","Mid",-12,12],["high","Treble",-12,12]]:[["amount","Amount",0,1],...RATES[type]?[["rate","Speed",.1,8]]:[]];
-const newFx=type=>LIB[type]?{type,amount:LIB[type][2],rate:RATES[type]}:type==="EQ"?{type,low:0,mid:0,high:0}:{type,amount:.4,rate:RATES[type]};
+const params=type=>type==="Choir Stack"?[["amount","Choir mix",0,1],["up","Octave up",0,1],["down","Octave down",0,1],["fifth","Fifth harmony",0,1],["wide","Width",0,1]]:type==="EQ"?[["low","Bass",-12,12],["mid","Mid",-12,12],["high","Treble",-12,12]]:[["amount","Amount",0,1],...RATES[type]?[["rate","Speed",.1,8]]:[]];
+const newFx=type=>type==="Choir Stack"?{type,amount:.6,up:.25,down:.25,fifth:0,wide:.8}:LIB[type]?{type,amount:LIB[type][2],rate:RATES[type]}:type==="EQ"?{type,low:0,mid:0,high:0}:{type,amount:.4,rate:RATES[type]};
 function unit(c,f){
   const gain=(v=1)=>{const x=c.createGain();x.gain.value=v;return x},input=gain(),output=gain(),type=f.type;
   const filter=(t,hz)=>{const x=c.createBiquadFilter();x.type=t;x.frequency.value=hz;return x};
@@ -344,7 +348,18 @@ function unit(c,f){
   const moving=(node,[osc,depth],size)=>{const before=set;set=()=>{before();osc.frequency.value=f.rate;if(size)depth.gain.value=amt()*size}};
   if(LIB[type]){
     const[,kind,,s]=LIB[type];
-    if(kind==="eq")swap(...s.map(([t,hz,db=0,q=.7])=>{const x=filter(t,hz);x.gain.value=db;x.Q.value=q;return x}));
+    if(kind==="choir"){
+      const dry=gain(),sum=gain(),wet=gain(),pans=[],levels={};
+      link(input,dry,output);link(sum,wet,output);link(wet,gain(.3),room(c,output,2.4));
+      const voice=(from,sec,side,level,rate)=>{const d=delay(sec),pan=c.createStereoPanner(),g=gain(level);link(from,d,pan,g,sum);lfo(d.delayTime,.0025).at(0).frequency.value=rate;pans.push([pan,side]);return g};
+      [[.012,-1,.23],[.019,1,.31],[.027,-.6,.47],[.034,.6,.59],[.041,-.3,.71],[.048,.3,.83]].forEach(([sec,side,rate])=>voice(input,sec,side,.3,rate));
+      for(const[k,ratio,side]of[["up",2,.5],["down",.5,-.2],["fifth",1.4983,-.7]]){
+        const x=new AudioWorkletNode(c,"shift",{outputChannelCount:[1],processorOptions:{r:ratio}});clicks.push({stop:()=>x.port.postMessage(0)});
+        input.connect(x);levels[k]=voice(x,.02,side,0,.4);
+      }
+      set=()=>{dry.gain.value=1-amt()*.4;wet.gain.value=amt()*.6;for(const k in levels)levels[k].gain.value=f[k]*.8;for(const[pan,side]of pans)pan.pan.value=side*f.wide};
+    }
+    else if(kind==="eq")swap(...s.map(([t,hz,db=0,q=.7])=>{const x=filter(t,hz);x.gain.value=db;x.Q.value=q;return x}));
     else if(kind==="comp"){const x=c.createDynamicsCompressor();x.attack.value=s[2];x.release.value=s[3];through(x,()=>{x.threshold.value=s[0]*amt();x.ratio.value=1+(s[1]-1)*amt()})}
     else if(kind==="verb"){const w=gain(),conv=room(c,output,s[0]);link(input,output);link(input,delay(s[1]),filter("lowpass",s[2]),w,conv);set=()=>w.gain.value=amt()}
     else if(kind==="echo"){const d=delay(Math.min(3,beatLen()*s[0]));link(d,filter("lowpass",s[2]),gain(s[1]),d);add(d,d)}
@@ -387,6 +402,15 @@ function unit(c,f){
   return{input,output,set};
 }
 let chains=[];
+function precise(input,show){
+  const row=document.createElement("div");row.className="step";input.after(row);
+  let wait,out;
+  const button=(label,dir)=>{const b=el("button","",row);b.textContent=label;b.onclick=e=>{
+    e.preventDefault();dir>0?input.stepUp():input.stepDown();input.dispatchEvent(new Event("input"));
+    clearTimeout(wait);wait=setTimeout(()=>input.dispatchEvent(new Event("change")),600);
+  }};
+  button("−",-1);if(show){out=el("output","",row);out.textContent=show(input.value);input.addEventListener("input",()=>out.textContent=show(input.value))}button("+",1);
+}
 function fxList(box,owner,changed){
   const button=(label,fn)=>{const b=el("button","",box);b.textContent=label;b.onclick=fn};
   const list=owner.fx||[];
@@ -395,8 +419,9 @@ function fxList(box,owner,changed){
     el("b","",box).textContent=f.type;
     for(const[k,label,min,max]of params(f.type)){
       const l=el("label","",box);el("span","",l).textContent=label;
-      const x=el("input","",l);x.type="range";x.min=min;x.max=max;x.step=.05;x.value=f[k];
+      const x=el("input","",l);x.type="range";x.min=min;x.max=max;x.step=k==="rate"?.1:["low","mid","high"].includes(k)?1:.01;x.value=f[k];
       x.oninput=()=>{f[k]=+x.value;if(owner===sel)sync(sel);remix()};x.onchange=()=>changed(false);
+      precise(x,k==="rate"?v=>Math.round(v*10):["low","mid","high"].includes(k)?v=>v+" dB":v=>Math.round(v*100)+"%");
     }
     if(i)button("Move up",()=>{const n=[...list];[n[i-1],n[i]]=[n[i],n[i-1]];commit(n)});
     button("Remove "+f.type,()=>commit(list.filter((_,j)=>j!==i)));
@@ -464,7 +489,7 @@ function echoBus(c,dest){
   const d=c.createDelay(3),f=c.createGain();d.delayTime.value=beatLen()*.75;f.gain.value=.35;
   d.connect(f).connect(d);d.connect(dest);return d;
 }
-const tail=()=>[...Object.values(mix.bus),...takes.filter(t=>!t.off)].some(x=>(x.fx||[]).some(f=>/everb|Delay|Ping/.test(f.type)))||takes.some(t=>!t.off&&t.echo>0)?5:takes.some(t=>!t.off&&t.verb>0)?2:0;
+const tail=()=>[...Object.values(mix.bus),...takes.filter(t=>!t.off)].some(x=>(x.fx||[]).some(f=>/everb|Delay|Ping|Choir/.test(f.type)))||takes.some(t=>!t.off&&t.echo>0)?5:takes.some(t=>!t.off&&t.verb>0)?2:0;
 function schedule(c,when,begin){
   const map=new Map,out=board(c),verb=room(c,out.input),echo=echoBus(c,out.input);
   map.board=out;
@@ -573,7 +598,10 @@ process(i,o,p){const x=i[0],y=o[0],open=Math.pow(10,p.th[0]/20),fall=Math.exp(-1
 for(let n=0;n<y[0].length;n++){let v=0;for(const c of x)v=Math.max(v,Math.abs(c[n]));this.env=Math.max(v,this.env*fall);
 if(this.env>open)this.hold=.08*sampleRate;else this.hold--;const t=this.hold>0?1:0;this.g+=(t-this.g)*(t?up:down);
 for(let c=0;c<y.length;c++)y[c][n]=x.length?x[Math.min(c,x.length-1)][n]*this.g:0}
-return this.alive}})`;
+return this.alive}})
+registerProcessor("shift",class extends AudioWorkletProcessor{
+constructor(o){super();this.r=o.processorOptions.r;this.b=new Float32Array(8192);this.w=0;this.p=0;this.alive=true;this.port.onmessage=()=>this.alive=false}
+process(i,o){const x=i[0][0],y=o[0][0];for(let n=0;n<y.length;n++){this.b[this.w]=x?x[n]:0;let s=0;for(const h of[0,.5]){const p=(this.p+h)%1,r=this.w-p*2048+8192,k=r|0,a=this.b[k%8192];s+=(a+(this.b[(k+1)%8192]-a)*(r-k))*Math.sin(Math.PI*p)**2}y[n]=s;this.p=(this.p+(1-this.r)/2048+1)%1;this.w=(this.w+1)%8192}return this.alive}})`;
 
 let pin=null,pout=null;
 const moduleURL=()=>URL.createObjectURL(new Blob([worklet],{type:"text/javascript"}));
@@ -723,6 +751,7 @@ function renderFx(){
     const ends=el("div","ends",card);el("span","",ends).textContent=left;el("span","",ends).textContent=right;
     let before;
     i.oninput=()=>{before||=state();t[k]=+i.value;out.textContent=show(t[k]);sync(t);remix()};
+    precise(i);
     i.onchange=()=>{if(before)remember(before);before=null;save(t);if(t.off){t.off=false;sync(t);save(t);restart();renderFx()}};
   }
   el("h4","",box).textContent="➕ Extra effects";
@@ -738,9 +767,7 @@ function renderFx(){
     }else if(node.textContent==="Save chain")card=null;
     else if(card){
       card.append(node);
-      const i=node.querySelector("input");
-      if(i){const out=el("output","",node);out.textContent=i.value;i.addEventListener("input",()=>out.textContent=i.value)}
-    }
+          }
   }
 }
 
@@ -1005,6 +1032,7 @@ $("tune").onclick=async()=>{
   }catch(e){say("Tuning failed on this clip.")}
   busy=false;
 };
+precise($("amt"));
 $("amt").oninput=()=>$("amtOut").textContent=$("amt").value+"%";
 $("amt").onchange=()=>{if(sel&&sel.orig&&sel.src!==sel.orig)$("tune").onclick()};
 $("orig").onclick=async()=>{if(!busy&&!session&&sel&&sel.orig){halt();await swapSource(sel,sel.orig);say("Original restored.")}};
@@ -1028,7 +1056,7 @@ function mixer(){
   button(top,"Play / pause",false,()=>$("play").click());
   const slider=(parent,label,obj,k,min,max,done)=>{
     if(label)el("span","",parent).textContent=label;
-    const i=el("input","",parent);i.type="range";i.min=min;i.max=max;i.step=.05;i.value=obj[k];i.setAttribute("aria-label",label||"Volume");
+    const i=el("input","",parent);i.type="range";i.min=min;i.max=max;i.step=k==="low"||k==="high"?1:.01;i.value=obj[k];i.setAttribute("aria-label",label||"Volume");
     i.oninput=()=>{obj[k]=+i.value;if(obj!==beat&&obj.lane)sync(obj);remix()};i.onchange=done;
   };
   const strip=(name,color,obj,from,done)=>{

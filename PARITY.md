@@ -8,13 +8,14 @@ Built means written; it still needs testing on the iPhone.
 - Split, trim, move, duplicate, snap, undo and redo
 - Volume, pan, mute, solo, EQ, compressor, reverb, 5 presets
 - Full mix WAV export and share
+- Calibration, punch-in and out, double and ad-lib tracks, delay, offline pitch correction
 
 ## Priority 1: recording
-- Choose a track to record on, loop, punch-out, comping
+- Choose a track to record on, loop, comping
 - Metronome volume, time signature, latency calibration, mic choice
 
 ## Priority 2: sound and editing
-- Delay, custom presets, fades, clip gain, copy and paste
+- Custom presets, fades, clip gain, copy and paste
 - Pinch zoom, drag to trim, long-press menu, track colors
 
 ## Priority 3: finishing
@@ -24,7 +25,7 @@ Built means written; it still needs testing on the iPhone.
 - Project backup file, cover art, templates
 
 ## Priority 4: hard in Safari
-- Pitch correction (offline first), formant and time stretching
+- Live pitch correction, graphical pitch editor, formant and time stretching
 - Low-latency monitoring and live tuning may not be achievable
 
 ## Later

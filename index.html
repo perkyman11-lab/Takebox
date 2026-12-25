@@ -6,299 +6,347 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>SBM Studio</title>
 <style>
-:root{color-scheme:dark;--bg:#1d1830;--lane:#2c2547;--ink:#f3efff;--dim:#aaa0c9;--rec:#ff5470;--wave:#7ee0c3}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px -apple-system,sans-serif;padding:calc(env(safe-area-inset-top) + 12px) 14px 140px}
-h1{font-size:1.3rem;margin:0 0 4px}
-p{color:var(--dim);margin:6px 0}
-button,.file{font:inherit;color:var(--ink);background:var(--lane);border:0;border-radius:10px;padding:12px 16px;min-height:44px}
-.file{display:inline-block}
-input[type=range]{width:100%;height:36px;accent-color:var(--wave)}
-.lane{background:var(--lane);border-radius:12px;padding:10px;margin:10px 0}
-.lane button{background:var(--bg)}
-canvas{width:100%;height:56px}
-footer{position:fixed;left:0;right:0;bottom:0;background:var(--lane);padding:12px 14px calc(env(safe-area-inset-bottom) + 12px);display:flex;gap:10px;align-items:center}
-#rec{background:var(--rec);color:#1d1830;font-weight:700;flex:1}
-#time{font-variant-numeric:tabular-nums;min-width:52px}
+:root{color-scheme:dark;--bg:#14171f;--panel:#1d222d;--line:#303746;--ink:#eef1f7;--dim:#8c95a8;--rec:#ff4d5e;--on:#5ad1ff}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:13px -apple-system,sans-serif;display:flex;flex-direction:column;height:100dvh;padding-top:env(safe-area-inset-top)}
+button,.btn,input[type=number]{font:inherit;color:var(--ink);background:linear-gradient(#2c3342,#222835);border:1px solid var(--line);border-radius:7px;min-height:36px;padding:6px 10px}
+button.on{background:var(--on);color:#08131a}
+header,.bar,#transport{display:flex;gap:6px;align-items:center;justify-content:space-between;padding:8px;background:var(--panel)}
+#time{font-size:28px;font-weight:200;font-variant-numeric:tabular-nums}
+#bpm{width:56px}
+#status{margin:0;padding:6px 10px;color:var(--dim)}
+#main{flex:1;overflow:auto;display:flex;align-items:flex-start;border-top:1px solid var(--line)}
+#heads{width:108px;flex:none;position:sticky;left:0;z-index:3;background:var(--panel)}
+#area{position:relative;flex:none}
+.head,.lane{height:66px;border-bottom:1px solid var(--line)}
+.head{padding:4px 6px;border-left:4px solid var(--c)}
+.head.sel{background:#2a3142}
+.head div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:22px}
+.head button{min-height:32px;width:40px;padding:0}
+#ruler,.corner{height:28px;position:sticky;top:0;z-index:2;background:var(--panel)}
+.corner{display:block}
+#ruler span{position:absolute;top:8px;border-left:1px solid var(--dim);padding-left:3px;color:var(--dim);font-size:10px}
+.lane{position:relative}
+.clip{position:absolute;top:4px;height:57px;border-radius:5px;background:color-mix(in srgb,var(--c) 22%,transparent);border:1px solid var(--c);width:0}
+.clip canvas{width:100%;height:100%;display:block}
+#head{position:absolute;top:0;bottom:0;width:2px;background:var(--ink);box-shadow:0 0 8px var(--on);pointer-events:none}
+.rec #head{background:var(--rec);box-shadow:0 0 10px var(--rec)}
+.armed{color:var(--rec)}
+input[type=range]{flex:1;min-width:0;accent-color:var(--on)}
+#meter{height:6px;background:#0c0e13}
+#level{height:100%;width:0;background:linear-gradient(90deg,#4ade80 70vw,#facc15 85vw,#ff4d5e)}
+#transport{padding-bottom:calc(8px + env(safe-area-inset-bottom));justify-content:center}
+#transport button{width:52px;height:48px}
+#transport svg{width:20px;height:20px;fill:currentColor;vertical-align:middle}
+#transport #rec{width:64px;height:56px;border-radius:50%;color:var(--rec)}
+.rec #transport #rec{background:var(--rec);color:#fff;animation:p 1.2s infinite}
+@keyframes p{50%{box-shadow:0 0 18px var(--rec)}}
+@media(prefers-reduced-motion){.rec #transport #rec{animation:none}}
 </style>
 </head>
 <body>
-<h1>SBM Studio</h1>
-<p id="status">Import a beat or just press Record. Wear headphones.</p>
-
-<div class="lane">
-  <label class="file">Import beat<input id="file" type="file" accept="audio/*,.wav,.mp3,.m4a,.aac,.aif,.aiff,.flac" hidden></label>
-  <p id="beatName">No beat yet</p>
-  <label>Beat volume<input id="beatVol" type="range" min="0" max="1.5" step="0.01" value="0.8"></label>
+<header>
+  <div id="time">00:00.0</div>
+  <label>BPM <input id="bpm" type="number" min="40" max="240" value="120"></label>
+  <button id="count">Count-in</button><button id="click">Click</button>
+</header>
+<div class="bar">
+  <label class="btn">Import beat<input id="file" type="file" accept="audio/*,.wav,.mp3,.m4a,.aac,.aif,.aiff,.flac" hidden></label>
+  <button id="out" aria-label="Zoom out">−</button><button id="in" aria-label="Zoom in">+</button>
+  <button id="export">Export WAV</button><button id="share" hidden>Share</button>
 </div>
-
-<div id="takes"></div>
-
-<label>Timing fix: <span id="lagOut"></span> ms<input id="lag" type="range" min="0" max="400" step="5" value="100"></label>
-<p>If your vocals sound late against the beat, slide right. If early, slide left.</p>
-<button id="export">Make WAV mix</button>
-<button id="share" hidden>Save or share mix</button>
-
-<footer>
-  <span id="time">0:00</span>
-  <button id="play">Play</button>
-  <button id="rec">Record</button>
-</footer>
-
+<p id="status">Tap the timeline to set where recording starts. Wear headphones.</p>
+<div id="main"><div id="heads"></div><div id="area"></div></div>
+<div class="bar"><b id="name">No track selected</b><button id="rename">Rename</button><button id="del">Delete</button></div>
+<div class="bar">Vol<input id="vol" type="range" min="0" max="2" step=".01">Pan<input id="pan" type="range" min="-1" max="1" step=".05"></div>
+<div class="bar">Timing fix<input id="lag" type="range" min="0" max="400" step="5" value="100"><span id="lagOut"></span></div>
+<div id="meter" title="Mic level while recording"><div id="level"></div></div>
+<div id="transport">
+  <button id="back" aria-label="Back 5 seconds"><svg viewBox="0 0 24 24"><path d="M11 6v12l-9-6zm11 0v12l-9-6z"/></svg></button>
+  <button id="stop" aria-label="Stop"><svg viewBox="0 0 24 24"><path d="M5 5h14v14H5z"/></svg></button>
+  <button id="rec" aria-label="Record"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></svg></button>
+  <button id="play" aria-label="Play or pause"></button>
+  <button id="fwd" aria-label="Forward 5 seconds"><svg viewBox="0 0 24 24"><path d="M2 6l9 6-9 6zm11 0l9 6-9 6z"/></svg></button>
+</div>
 <script>
-const $ = id => document.getElementById(id);
-const say = t => $("status").textContent = t;
-let db, ctx, beat = null, takes = [], sources = [], session = null, playing = false, started = 0, timer, mix, busy = false;
+const $=id=>document.getElementById(id),say=t=>$("status").textContent=t;
+const PLAY='<svg viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></svg>',PAUSE='<svg viewBox="0 0 24 24"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
+const COLORS=["#5ad1ff","#b18cff","#ff8fc7","#ffb45c","#6fe3a5"];
+let db,ctx,beat,takes=[],sel,nodes=new Map,clicks=[],session,playing=false,busy=false,pos=0,from=0,started=0,pps=40,end=0,nextClick=0,timer,mixFile,moduleReady,live;
 
-// Storage
-const open = () => new Promise((ok, no) => {
-  const r = indexedDB.open("sbm", 1);
-  r.onupgradeneeded = () => ["kv", "takes", "chunks"].forEach(n => r.result.createObjectStore(n));
-  r.onsuccess = () => ok(r.result);
-  r.onerror = () => no(r.error);
-});
-function tx(store, mode, fn) {
-  return new Promise((ok, no) => {
-    const t = db.transaction(store, mode), r = fn(t.objectStore(store));
-    t.oncomplete = () => ok(r.result);
-    t.onerror = t.onabort = () => { say("Could not save. Your phone may be low on storage."); no(t.error); };
-  });
+const open=()=>new Promise((ok,no)=>{const r=indexedDB.open("sbm",1);r.onupgradeneeded=()=>["kv","takes","chunks"].forEach(n=>r.result.createObjectStore(n));r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+const tx=(s,m,f)=>new Promise((ok,no)=>{const t=db.transaction(s,m),r=f(t.objectStore(s));t.oncomplete=()=>ok(r.result);t.onerror=t.onabort=()=>{say("Could not save. Check your phone storage.");no(t.error)}});
+const put=(s,k,v)=>tx(s,"readwrite",o=>o.put(v,k)),get=(s,k)=>tx(s,"readonly",o=>o.get(k));
+const range=id=>IDBKeyRange.bound([id,0],[id,Infinity]);
+function save(t){
+  $("share").hidden=true;
+  const {data,buf,...info}=t;
+  return t===beat?put("kv","beatSet",{vol:t.vol,pan:t.pan,muted:t.muted,solo:t.solo}):put("takes",t.id,info);
 }
-const put = (s, k, v) => tx(s, "readwrite", o => o.put(v, k));
-const get = (s, k) => tx(s, "readonly", o => o.get(k));
-const range = id => IDBKeyRange.bound([id, 0], [id, Infinity]);
-const saveTake = t => put("takes", t.id, { id: t.id, name: t.name, rate: t.rate, vol: t.vol, muted: t.muted });
+function audio(){ctx||=new(window.AudioContext||window.webkitAudioContext)();ctx.resume();return ctx}
 
-// Audio setup (must start from a tap)
-function audio() {
-  if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
-  ctx.resume();
-  return ctx;
+async function loadTake(info){
+  const parts=await tx("chunks","readonly",o=>o.getAll(range(info.id)));
+  const data=new Float32Array(parts.reduce((n,p)=>n+p.length,0));
+  if(!data.length)return;
+  let i=0;for(const p of parts){data.set(p,i);i+=p.length}
+  const buf=new OfflineAudioContext(1,1,48000).createBuffer(1,data.length,info.rate);
+  buf.copyToChannel(data,0);
+  const t={at:0,pan:0,solo:false,...info,data,buf};
+  takes.push(t);return t;
 }
 
-async function loadTake(info) {
-  const parts = await tx("chunks", "readonly", o => o.getAll(range(info.id)));
-  const length = parts.reduce((n, p) => n + p.length, 0);
-  if (!length) return;
-  const data = new Float32Array(length);
-  let at = 0;
-  for (const p of parts) { data.set(p, at); at += p.length; }
-  takes.push({ ...info, data });
-}
-
-function buffer(c, t) {
-  const b = c.createBuffer(1, t.data.length, t.rate);
-  b.copyToChannel(t.data, 0);
-  return b;
-}
-
-// Same routing for playback and export
-function schedule(c, when) {
-  const list = [];
-  const add = (buf, vol, offset) => {
-    if (offset >= buf.duration) return;
-    const s = c.createBufferSource(), g = c.createGain();
-    s.buffer = buf; g.gain.value = vol;
-    s.connect(g).connect(c.destination);
-    s.start(when, offset);
-    list.push({ s, g, end: buf.duration - offset });
-  };
-  if (beat) add(beat, +$("beatVol").value, 0);
-  const lag = $("lag").value / 1000;
-  takes.filter(t => !t.muted).forEach(t => add(buffer(c, t), t.vol, lag));
-  return list;
-}
-
-function tick() {
-  const s = Math.max(0, ctx.currentTime - started);
-  $("time").textContent = Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
-  if (playing && !session && s > Math.max(0, ...sources.map(x => x.end))) stop();
-}
-
-function begin() {
-  started = ctx.currentTime + 0.3;
-  sources = schedule(ctx, started);
-  playing = true;
-  timer = setInterval(tick, 200);
-}
-
-async function stop() {
-  clearInterval(timer);
-  sources.forEach(x => x.s.stop());
-  sources = []; playing = false;
-  $("play").textContent = "Play";
-  if (!session) return;
-  const s = session; session = null;
-  busy = true;
-  await new Promise(ok => { s.done = ok; s.node.port.postMessage("flush"); setTimeout(ok, 1000); });
-  s.stream.getTracks().forEach(t => t.stop());
-  s.source.disconnect(); s.node.disconnect();
-  await s.saving;
-  await loadTake(s.info);
-  busy = false;
-  $("rec").textContent = "Record";
-  render();
-  say("Take saved.");
-}
-
-// Recorder: collects raw samples and hands them over about once a second
-const worklet = `registerProcessor("cap", class extends AudioWorkletProcessor {
-  constructor() { super(); this.clear(); this.port.onmessage = () => { this.send(true); }; }
-  clear() { this.buf = new Float32Array(48000); this.n = 0; }
-  send(last) {
-    this.port.postMessage({ data: this.buf.slice(0, this.n), frame: this.first, last });
-    this.clear();
+const tracks=()=>beat?[beat,...takes]:takes;
+const startOf=t=>t===beat?0:t.at-$("lag").value/1000;
+const gainOf=t=>t.muted||(!t.solo&&tracks().some(x=>x.solo))?0:t.vol;
+function schedule(c,when,begin){
+  const map=new Map;
+  for(const t of tracks()){
+    const rel=startOf(t)-begin,offset=Math.max(0,-rel);
+    if(offset>=t.buf.duration)continue;
+    const s=c.createBufferSource(),g=c.createGain(),p=c.createStereoPanner();
+    s.buffer=t.buf;g.gain.value=gainOf(t);p.pan.value=t.pan;
+    s.connect(g).connect(p).connect(c.destination);
+    s.start(when+Math.max(0,rel),offset);
+    map.set(t,{s,g,p});
   }
-  process(inputs) {
-    const x = inputs[0][0] || new Float32Array(128);
-    if (!this.n) this.first = currentFrame;
-    this.buf.set(x, this.n); this.n += x.length;
-    if (this.n + 128 > this.buf.length) this.send(false);
-    return true;
-  }
-});`;
-let moduleReady;
-
-async function record() {
-  audio();
-  if (navigator.audioSession) navigator.audioSession.type = "play-and-record";
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
-  });
-  try {
-    moduleReady ||= ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([worklet], { type: "text/javascript" })));
-    await moduleReady;
-    const info = { id: Date.now(), name: "Take " + (takes.length + 1), rate: ctx.sampleRate, vol: 1, muted: false };
-    await saveTake(info);
-    const source = ctx.createMediaStreamSource(stream);
-    const node = new AudioWorkletNode(ctx, "cap");
-    const s = session = { info, stream, source, node, saving: Promise.resolve(), n: 0 };
-    source.connect(node).connect(ctx.destination); // node outputs silence
-    begin();
-    const startFrame = Math.round(started * ctx.sampleRate);
-    node.port.onmessage = ({ data: m }) => {
-      const data = m.data.subarray(Math.max(0, startFrame - m.frame));
-      if (data.length) {
-        const key = [info.id, s.n++];
-        s.saving = s.saving.then(() => put("chunks", key, data.slice())).catch(() => {});
-      }
-      if (m.last && s.done) s.done();
-    };
-    stream.getAudioTracks()[0].onended = () => stop();
-    $("rec").textContent = "Stop";
-    say("Recording…");
-  } catch (e) {
-    stream.getTracks().forEach(t => t.stop());
-    throw e;
-  }
+  return map;
+}
+function remix(){for(const[t,n]of nodes){n.g.gain.value=gainOf(t);n.p.pan.value=t.pan}}
+const beatLen=()=>60/Math.min(240,Math.max(40,+$("bpm").value||120));
+function tone(at,hi){
+  const o=ctx.createOscillator(),g=ctx.createGain();
+  o.frequency.value=hi?1500:1000;g.gain.setValueAtTime(.3,at);g.gain.exponentialRampToValueAtTime(.001,at+.05);
+  o.connect(g).connect(ctx.destination);o.start(at);o.stop(at+.06);clicks.push(o);
 }
 
-function render() {
-  $("takes").replaceChildren(...takes.map(t => {
-    const d = document.createElement("div");
-    d.className = "lane";
-    d.innerHTML = `<p></p><canvas width="600" height="56"></canvas><input type="range" min="0" max="2" step="0.01" aria-label="Take volume"><button></button> <button>Delete</button>`;
-    d.querySelector("p").textContent = `${t.name}, ${(t.data.length / t.rate).toFixed(1)} seconds`;
-    const g = d.querySelector("canvas").getContext("2d"), step = Math.ceil(t.data.length / 600);
-    g.fillStyle = "#7ee0c3";
-    for (let x = 0; x < 600; x++) {
-      let peak = 0;
-      for (let i = x * step; i < (x + 1) * step && i < t.data.length; i++) peak = Math.max(peak, Math.abs(t.data[i]));
-      g.fillRect(x, 28 - peak * 28, 1, Math.max(1, peak * 56));
+function begin(countIn){
+  from=pos;
+  const b=beatLen(),lead=countIn?4*b:0;
+  started=ctx.currentTime+.2+lead;
+  nodes=schedule(ctx,started,from);
+  if(countIn)for(let i=0;i<4;i++)tone(started-lead+i*b,!i);
+  nextClick=Math.ceil(from/b);playing=true;
+  $("play").innerHTML=PAUSE;
+  timer=setInterval(()=>{
+    const b=beatLen();
+    while(started+nextClick*b-from<ctx.currentTime+.3){
+      if($("click").classList.contains("on"))tone(started+nextClick*b-from,nextClick%4==0);
+      nextClick++;
     }
-    const vol = d.querySelector("input"), [mute, del] = d.querySelectorAll("button");
-    vol.value = t.vol;
-    vol.onchange = () => { t.vol = +vol.value; saveTake(t); };
-    mute.textContent = t.muted ? "Unmute" : "Mute";
-    mute.onclick = () => { t.muted = !t.muted; saveTake(t); render(); };
-    del.onclick = async () => {
-      if (session || !confirm("Delete " + t.name + " for good?")) return;
-      await tx("takes", "readwrite", o => o.delete(t.id));
-      await tx("chunks", "readwrite", o => o.delete(range(t.id)));
-      takes = takes.filter(x => x !== t);
-      render();
+  },50);
+  frame();
+}
+function show(){
+  const s=Math.max(0,pos);
+  $("time").textContent=String(Math.floor(s/60)).padStart(2,"0")+":"+(s%60).toFixed(1).padStart(4,"0");
+  $("head").style.left=s*pps+"px";
+}
+function frame(){
+  if(!playing)return;
+  const now=ctx.currentTime;
+  pos=from+Math.max(0,now-started);show();
+  const m=$("main"),x=pos*pps;
+  if(x>m.scrollLeft+m.clientWidth-130||x<m.scrollLeft)m.scrollLeft=Math.max(0,x-30);
+  if(session){
+    const a=new Float32Array(session.meter.fftSize);session.meter.getFloatTimeDomainData(a);
+    const peak=a.reduce((v,y)=>Math.max(v,Math.abs(y)),0);
+    $("level").style.width=Math.min(100,peak*100)+"%";
+    if(peak>.98)say("Clipping. Move back from the mic.");
+    if(now>=started){
+      const px=Math.floor((pos-from)*pps),x=px/4;
+      live.parentNode.style.width=px+2+"px";
+      if(x<live.width){const g=live.getContext("2d");g.fillStyle="#ff4d5e";g.fillRect(x,28-peak*27,1,Math.max(1,peak*54))}
+    }
+  }else if(pos>=end){halt();return}
+  requestAnimationFrame(frame);
+}
+
+async function halt(){
+  if(!playing)return;
+  playing=false;clearInterval(timer);
+  nodes.forEach(n=>n.s.stop());clicks.forEach(o=>o.stop());nodes=new Map;clicks=[];
+  $("play").innerHTML=PLAY;
+  const s=session;if(!s)return;
+  session=null;busy=true;
+  await new Promise(ok=>{s.done=ok;s.node.port.postMessage(0);setTimeout(ok,1000)});
+  s.stream.getTracks().forEach(t=>t.stop());s.source.disconnect();s.node.disconnect();
+  await s.saving;
+  const t=await loadTake(s.info);
+  if(t)sel=t;
+  pos=from;busy=false;
+  document.body.classList.remove("rec");$("level").style.width=0;
+  render();say(t?"Take saved. Press play to listen.":"Stopped during count-in.");
+}
+
+const worklet=`registerProcessor("cap",class extends AudioWorkletProcessor{
+constructor(){super();this.b=new Float32Array(48000);this.n=0;this.port.onmessage=()=>this.send(true)}
+send(last){this.port.postMessage({data:this.b.slice(0,this.n),frame:this.f,last});this.n=0}
+process(i){const x=i[0][0]||new Float32Array(128);if(!this.n)this.f=currentFrame;this.b.set(x,this.n);this.n+=x.length;if(this.n+128>this.b.length)this.send(false);return true}})`;
+
+async function record(){
+  audio();
+  if(navigator.audioSession)navigator.audioSession.type="play-and-record";
+  const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+  try{
+    moduleReady||=ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([worklet],{type:"text/javascript"})));
+    await moduleReady;
+    const num=Math.max(0,...takes.map(t=>+t.name.replace(/\D/g,"")||0))+1;
+    const info={id:Date.now(),name:"Take "+num,rate:ctx.sampleRate,vol:1,pan:0,muted:false,solo:false,at:pos};
+    await put("takes",info.id,info);
+    const source=ctx.createMediaStreamSource(stream),node=new AudioWorkletNode(ctx,"cap"),meter=ctx.createAnalyser();
+    source.connect(node).connect(ctx.destination);source.connect(meter);
+    const s=session={info,stream,source,node,meter,saving:Promise.resolve(),n:0};
+    document.body.classList.add("rec");
+    begin($("count").classList.contains("on"));
+    const first=Math.round(started*ctx.sampleRate);
+    node.port.onmessage=({data:m})=>{
+      const data=m.data.slice(Math.max(0,first-m.frame));
+      if(data.length){const key=[info.id,s.n++];s.saving=s.saving.then(()=>put("chunks",key,data)).catch(()=>{})}
+      if(m.last&&s.done)s.done();
     };
-    return d;
-  }));
+    stream.getAudioTracks()[0].onended=halt;
+    say("Recording on "+info.name+". Press stop when done.");
+  }catch(e){stream.getTracks().forEach(t=>t.stop());throw e}
 }
 
-function wav(b) {
-  const n = b.length, out = new DataView(new ArrayBuffer(44 + n * 4));
-  const text = (at, s) => [...s].forEach((c, i) => out.setUint8(at + i, c.charCodeAt(0)));
-  text(0, "RIFF"); out.setUint32(4, 36 + n * 4, true); text(8, "WAVEfmt ");
-  out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, 2, true);
-  out.setUint32(24, b.sampleRate, true); out.setUint32(28, b.sampleRate * 4, true);
-  out.setUint16(32, 4, true); out.setUint16(34, 16, true); text(36, "data"); out.setUint32(40, n * 4, true);
-  const ch = [b.getChannelData(0), b.getChannelData(1)];
-  let peak = 1;
-  ch.forEach(c => c.forEach(v => peak = Math.max(peak, Math.abs(v))));
-  for (let i = 0; i < n; i++) for (let c = 0; c < 2; c++)
-    out.setInt16(44 + i * 4 + c * 2, ch[c][i] / peak * 32767, true);
-  return new File([out.buffer], "SBM mix.wav", { type: "audio/wav" });
-}
-
-$("rec").onclick = async () => {
-  if (busy) return;
-  if (session) return stop();
-  busy = true;
-  try { if (playing) await stop(); busy = true; await record(); }
-  catch (e) { say("Could not record: " + e.message); }
-  busy = false;
-};
-$("play").onclick = () => {
-  if (busy) return;
-  if (playing) return stop();
-  if (!beat && !takes.length) return say("Nothing to play yet.");
-  audio(); begin();
-  $("play").textContent = "Stop";
-};
-$("file").onchange = async e => {
-  const f = e.target.files[0];
-  if (!f || playing) return;
-  try {
-    say("Loading beat…");
-    beat = await audio().decodeAudioData(await f.arrayBuffer());
-    await put("kv", "beat", { file: f, name: f.name });
-    $("beatName").textContent = f.name;
-    say("Beat saved.");
-  } catch (err) { say("Could not load that file. Try WAV, MP3 or M4A."); }
-};
-$("beatVol").oninput = () => { if (beat && sources[0]) sources[0].g.gain.value = +$("beatVol").value; };
-$("beatVol").onchange = () => put("kv", "beatVol", $("beatVol").value);
-$("lag").oninput = () => $("lagOut").textContent = $("lag").value;
-$("lag").onchange = () => put("kv", "lag", $("lag").value);
-$("export").onclick = async () => {
-  if (busy || session || (!beat && !takes.length)) return;
-  say("Mixing…");
-  const rate = 48000, lag = $("lag").value / 1000;
-  const length = Math.max(beat ? beat.duration : 0, ...takes.filter(t => !t.muted).map(t => t.data.length / t.rate - lag), 1);
-  const off = new OfflineAudioContext(2, Math.ceil(length * rate), rate);
-  schedule(off, 0);
-  mix = wav(await off.startRendering());
-  $("share").hidden = false;
-  say("Mix ready.");
-};
-$("share").onclick = async () => {
-  if (navigator.canShare?.({ files: [mix] })) return navigator.share({ files: [mix] }).catch(() => {});
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(mix); a.download = mix.name; a.click();
-};
-document.addEventListener("visibilitychange", () => { if (document.hidden && playing) stop(); });
-
-(async () => {
-  db = await open();
-  navigator.storage?.persist?.();
-  $("lag").value = await get("kv", "lag") ?? 100;
-  $("lag").oninput();
-  $("beatVol").value = await get("kv", "beatVol") ?? 0.8;
-  for (const info of await tx("takes", "readonly", o => o.getAll())) await loadTake(info);
-  render();
-  const saved = await get("kv", "beat");
-  if (saved) {
-    const c = new OfflineAudioContext(1, 1, 48000);
-    beat = await c.decodeAudioData(await saved.file.arrayBuffer());
-    $("beatName").textContent = saved.name;
+function draw(c,data,color){
+  const g=c.getContext("2d"),step=data.length/c.width;
+  g.fillStyle=color;
+  for(let x=0;x<c.width;x++){
+    let p=0;
+    for(let i=Math.floor(x*step);i<(x+1)*step&&i<data.length;i++)p=Math.max(p,Math.abs(data[i]));
+    g.fillRect(x,28-p*27,1,Math.max(1,p*54));
   }
-})().catch(e => say("Could not open your saved project: " + e.message));
+}
+function el(tag,cls,parent){const e=document.createElement(tag);e.className=cls;parent.append(e);return e}
+function render(){
+  const heads=$("heads"),area=$("area");
+  heads.innerHTML='<b class="corner"></b>';area.innerHTML="";
+  end=Math.max(0,...tracks().map(t=>startOf(t)+t.buf.duration));
+  const secs=Math.ceil(Math.max(end,pos)+240),gap=pps<30?10:pps<90?5:1;
+  area.style.width=secs*pps+"px";
+  const ruler=el("div","",area);ruler.id="ruler";
+  for(let s=0;s<secs;s+=gap){const m=el("span","",ruler);m.style.left=s*pps+"px";m.textContent=Math.floor(s/60)+":"+String(s%60).padStart(2,"0")}
+  tracks().forEach((t,i)=>{
+    const color=t===beat?COLORS[0]:COLORS[1+(i-(beat?1:0))%4];
+    const h=el("div","head"+(t===sel?" sel":""),heads);h.style.setProperty("--c",color);
+    el("div","",h).textContent=t.name;
+    for(const[key,label]of[["muted","M"],["solo","S"]]){
+      const b=el("button",t[key]?"on":"",h);b.textContent=label;
+      b.onclick=e=>{e.stopPropagation();t[key]=!t[key];b.classList.toggle("on");save(t);remix()};
+    }
+    h.onclick=()=>{if(session)return;sel=t;render()};
+    const lane=el("div","lane",area),clip=el("div","clip",lane),at=startOf(t);
+    clip.style.cssText=`--c:${color};left:${Math.max(0,at)*pps}px;width:${(t.buf.duration+Math.min(0,at))*pps}px`;
+    const c=el("canvas","",clip);c.width=Math.min(4000,Math.ceil(t.buf.duration*pps));c.height=56;
+    draw(c,t.data.subarray(Math.max(0,Math.floor(-at*t.buf.sampleRate))),color);
+  });
+  const h=el("div","head armed",heads);h.style.setProperty("--c","var(--rec)");h.textContent="● Next take records here";
+  const clip=el("div","clip",el("div","lane",area));
+  clip.style.cssText=`--c:var(--rec);left:${pos*pps}px`;
+  live=el("canvas","",clip);live.width=2;live.height=56;
+  clip.firstChild.style.width="16000px";clip.style.overflow="hidden";live.width=4000;
+  el("div","",area).id="head";
+  $("name").textContent=sel?sel.name:"No track selected";
+  $("vol").value=sel?sel.vol:1;$("pan").value=sel?sel.pan:0;
+  show();
+}
+function seek(p){if(session||busy)return;const was=playing;halt();pos=Math.max(0,p);render();if(was){audio();begin()}}
+
+$("area").onclick=e=>seek((e.clientX-$("area").getBoundingClientRect().left)/pps);
+$("back").onclick=()=>seek(pos-5);
+$("fwd").onclick=()=>seek(pos+5);
+$("stop").onclick=()=>{if(busy)return;if(session)return halt();halt();pos=0;$("main").scrollLeft=0;render()};
+$("play").onclick=()=>{
+  if(busy)return;
+  if(playing)return halt();
+  if(!tracks().length)return say("Import a beat or record a take first.");
+  audio();if(pos>=end)pos=0;render();begin();
+};
+$("rec").onclick=async()=>{
+  if(busy)return;
+  if(session)return halt();
+  busy=true;halt();render();
+  try{await record()}catch(e){say("Could not record: "+e.message)}
+  busy=false;
+};
+for(const id of["count","click"])$(id).onclick=()=>$(id).classList.toggle("on");
+const zoom=f=>{if(session)return;pps=Math.min(160,Math.max(10,pps*f));render()};
+$("in").onclick=()=>zoom(1.6);$("out").onclick=()=>zoom(1/1.6);
+for(const id of["vol","pan"]){
+  $(id).oninput=()=>{if(sel){sel[id]=+$(id).value;remix()}};
+  $(id).onchange=()=>sel&&save(sel);
+}
+$("rename").onclick=()=>{
+  if(!sel||sel===beat||session)return;
+  const n=prompt("Track name",sel.name);
+  if(n){sel.name=n;save(sel);render()}
+};
+$("del").onclick=async()=>{
+  if(!sel||playing||busy||!confirm("Delete "+sel.name+" for good?"))return;
+  if(sel===beat){await tx("kv","readwrite",o=>o.delete("beat"));beat=null}
+  else{const id=sel.id;await tx("takes","readwrite",o=>o.delete(id));await tx("chunks","readwrite",o=>o.delete(range(id)));takes=takes.filter(t=>t!==sel)}
+  sel=null;$("share").hidden=true;render();
+};
+$("lag").oninput=()=>$("lagOut").textContent=$("lag").value+" ms";
+$("lag").onchange=()=>{put("kv","lag",$("lag").value);$("share").hidden=true;if(!session)seek(pos)};
+$("bpm").onchange=()=>put("kv","bpm",$("bpm").value);
+
+async function setBeat(file,name){
+  const buf=await new OfflineAudioContext(1,1,48000).decodeAudioData(await file.arrayBuffer());
+  const set=await get("kv","beatSet");
+  beat={name:"Beat",vol:.8,pan:0,muted:false,solo:false,...set,buf,data:buf.getChannelData(0)};
+  say("Beat loaded: "+name);
+}
+$("file").onchange=async e=>{
+  const f=e.target.files[0];
+  if(!f||playing||busy)return;
+  busy=true;say("Loading beat…");
+  try{await setBeat(f,f.name);await put("kv","beat",{file:f,name:f.name});sel=beat;$("share").hidden=true;render()}
+  catch(err){say("Could not load that file. Try WAV, MP3 or M4A.")}
+  busy=false;e.target.value="";
+};
+$("export").onclick=async()=>{
+  if(playing||busy||!tracks().length)return;
+  busy=true;say("Mixing…");
+  try{
+    const rate=48000,len=Math.max(1,...tracks().map(t=>startOf(t)+t.buf.duration));
+    const off=new OfflineAudioContext(2,Math.ceil(len*rate),rate);
+    schedule(off,0,0);
+    const b=await off.startRendering(),n=b.length,v=new DataView(new ArrayBuffer(44+n*4));
+    const text=(at,s)=>[...s].forEach((c,i)=>v.setUint8(at+i,c.charCodeAt(0)));
+    text(0,"RIFF");v.setUint32(4,36+n*4,true);text(8,"WAVEfmt ");v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,2,true);
+    v.setUint32(24,rate,true);v.setUint32(28,rate*4,true);v.setUint16(32,4,true);v.setUint16(34,16,true);text(36,"data");v.setUint32(40,n*4,true);
+    const ch=[b.getChannelData(0),b.getChannelData(1)];
+    let peak=1;ch.forEach(c=>c.forEach(x=>peak=Math.max(peak,Math.abs(x))));
+    for(let i=0;i<n;i++)for(let c=0;c<2;c++)v.setInt16(44+i*4+c*2,ch[c][i]/peak*32767,true);
+    mixFile=new File([v.buffer],"SBM mix.wav",{type:"audio/wav"});
+    $("share").hidden=false;say("Mix ready. Tap Share.");
+  }catch(e){say("Export failed: "+e.message)}
+  busy=false;
+};
+$("share").onclick=()=>{
+  if(navigator.canShare?.({files:[mixFile]}))return navigator.share({files:[mixFile]}).catch(()=>{});
+  const a=document.createElement("a");a.href=URL.createObjectURL(mixFile);a.download=mixFile.name;a.click();
+};
+document.addEventListener("visibilitychange",()=>{if(document.hidden)halt()});
+
+(async()=>{
+  busy=true;$("play").innerHTML=PLAY;render();
+  db=await open();navigator.storage?.persist?.();
+  $("lag").value=await get("kv","lag")??100;$("lag").oninput();
+  $("bpm").value=await get("kv","bpm")??120;
+  for(const info of await tx("takes","readonly",o=>o.getAll()))await loadTake(info);
+  const saved=await get("kv","beat");
+  if(saved){
+    const old=await get("kv","beatVol");
+    await setBeat(saved.file,saved.name);
+    if(old&&!await get("kv","beatSet"))beat.vol=+old;
+  }
+  render();busy=false;
+})().catch(e=>say("Could not open your project: "+e.message));
 </script>
 </body>
 </html>
